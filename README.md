@@ -1,6 +1,6 @@
 # Prokrust release workflows
 
-Each connector, the SDK and Web API run releases in their own GitHub Actions history.
+Connectors, SDKs and Web API run releases in their own GitHub Actions history.
 Both protocol repositories use the shared Buf publisher.
 This repository supplies the reusable workflows and tests. It has no manual publisher.
 
@@ -13,17 +13,29 @@ the original main PR, the promotion PR and the previous channel tip.
 It selects the merge’s second parent even if main advances. SVU 3.4.4 assigns
 the version. An explicit `release-bump: patch`, `minor` or `major` line in
 the merge message advances the last numeric version. A retry reuses the tag.
-Promotion needs existing version history. For a stable SDK release, commit
-the matching Cargo version on main before promotion. Run the tests locally
-with SVU 3.4.4 on PATH.
+For a stable `connector-sdk` release, commit the matching Cargo version on
+main before promotion. Run the tests locally with SVU 3.4.4 on PATH.
 
 The release App pushes an annotated tag to the selected source commit.
 Only the tag fires the publishing workflow. Connectors and Web API build
 and sign Linux AMD64 and ARM64 images, then publish a GitHub Release and
 signed Helm charts at the same version. Connectors publish a separate
 `prokrust-<provider>-crds` chart before the `connector-<provider>` runtime
-chart. The Web API publishes its runtime chart only. The SDK publishes a
-GitHub Release only. See [BUILD.md](BUILD.md) for cache, verification and retry details.
+chart. The Web API publishes its runtime chart only.
+See [BUILD.md](BUILD.md) for cache, verification and retry details.
+
+## SDK releases
+
+The control SDKs are `prokrust-python`, `prokrust-go`, `prokrust-java`,
+`prokrust-rust` and `prokrust-typescript`. When a control SDK has no
+version tags, the first promotion selects `v0.1.0-rc.1` on `pre-release`
+or `v0.1.0` on `release`. Omit version overrides for that first tag.
+Later promotions follow the same SVU rules as `connector-sdk`.
+All other products require existing version history.
+
+After the usual tag and PR checks, the SDKs publish a GitHub Release only.
+They skip the image, signing and chart jobs. Package registry publication
+is separate from this workflow.
 
 ## Protocol tags
 

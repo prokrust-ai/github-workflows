@@ -14,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.build_release import PRODUCTS, SHA, VERSION, require, run
 
 CHANNELS = {"pre-release", "release"}
+CONTROL_SDKS = {"prokrust-python", "prokrust-go", "prokrust-java", "prokrust-rust", "prokrust-typescript"}
+LIBRARIES = CONTROL_SDKS | {"connector-sdk"}
 
 
 def git(*args):
@@ -54,12 +56,15 @@ def version_key(tag):
     return (*map(int, base.split(".")), not rc, int(rc or 0))
 
 
-def allocate(source, channel, bump):
+def allocate(source, channel, bump, *, product=None):
     stable = channel == "release"
     tags = sorted(git("tag", "--list", "v*").splitlines(), key=version_key)
     for tag in reversed(tags):
         if ("-rc." not in tag) == stable and git("rev-parse", tag + "^{commit}") == source:
             return tag, False
+    if not tags and product in CONTROL_SDKS:
+        require(not bump, "The first control SDK version is fixed at 0.1.0")
+        return ("v0.1.0" if stable else "v0.1.0-rc.1"), True
     require(tags, "Missing release history")
     previous = tags[-1]
     ancestor(previous + "^{commit}", source)
@@ -88,7 +93,7 @@ def main():
     env = os.environ
     repo = env["GITHUB_REPOSITORY"]
     product = repo.removeprefix("prokrust-ai/")
-    require(repo == "prokrust-ai/" + product and product in PRODUCTS | {"connector-sdk"}
+    require(repo == "prokrust-ai/" + product and product in PRODUCTS | LIBRARIES
             and env["GITHUB_EVENT_NAME"] == "push" and env["GITHUB_REF_PROTECTED"] == "true",
             "Expected a protected product push")
     event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
@@ -100,7 +105,7 @@ def main():
         source, pr = promotion(sha, channel, event["before"])
         bumps = re.findall(r"(?im)^release-bump:[ \t]*(\S+)[ \t]*\r?$", git("show", "-s", "--format=%B", sha))
         require(len(bumps) <= 1, "Ambiguous version override")
-        tag, create = allocate(source, channel, bumps[0] if bumps else None)
+        tag, create = allocate(source, channel, bumps[0] if bumps else None, product=product)
         print(f"PR #{pr['number']} selects {source} for {tag}, create={create}")
         if create:
             if product == "connector-sdk" and channel == "release":
@@ -123,6 +128,7 @@ def main():
         print(f"Verified {tag} at {sha}")
         with open(env["GITHUB_OUTPUT"], "a") as output:
             print("version=" + tag[1:], file=output)
+            print("kind=library" if product in LIBRARIES else "kind=container", file=output)
 
 
 if __name__ == "__main__":

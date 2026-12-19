@@ -2,7 +2,7 @@
 
 The tag workflow checks out the product at the promoted commit. The
 version is the tag without its leading `v`. The image and chart jobs use
-the same commit and version. The SDK library has a separate release path.
+the same commit and version. SDKs publish a [GitHub Release only](README.md#sdk-releases).
 
 ## Native image builds
 
