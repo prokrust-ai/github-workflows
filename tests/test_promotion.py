@@ -103,7 +103,13 @@ class PromotionTest(unittest.TestCase):
         self.assertEqual(p.allocate(self.source, "pre-release", None, product=product), ("v1.0.0-rc.1", True))
         with self.assertRaisesRegex(ValueError, "fixed"):
             p.allocate(self.source, "release", "minor", product=product)
-        for other in p.PRODUCTS - {product}:
+        for provider in p.INITIAL_CONNECTORS:
+            with self.subTest(provider=provider):
+                self.assertIn(provider, p.PRODUCTS)
+                self.assertEqual(p.allocate(self.source, "release", None, product=provider), ("v1.0.0", True))
+                with self.assertRaisesRegex(ValueError, "fixed"):
+                    p.allocate(self.source, "pre-release", "major", product=provider)
+        for other in p.PRODUCTS - p.INITIAL_CONNECTORS:
             with self.assertRaisesRegex(ValueError, "Missing release history"):
                 p.allocate(self.source, "release", None, product=other)
 
