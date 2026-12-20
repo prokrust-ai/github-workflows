@@ -24,6 +24,13 @@ signed Helm charts at the same version. Connectors publish a separate
 chart. The Web API publishes its runtime chart only.
 See [BUILD.md](BUILD.md) for cache, verification and retry details.
 
+## First GitHub connector release
+
+The first `connector-github` promotion selects `v1.0.0` on `release` or
+`v1.0.0-rc.1` on `pre-release`. Omit the version override. The same protected
+merge, tag and publication checks apply to all seven connectors. Subsequent
+promotions use the existing tag history.
+
 ## SDK releases
 
 The control SDKs are `prokrust-python`, `prokrust-go`, `prokrust-java`,
@@ -31,7 +38,7 @@ The control SDKs are `prokrust-python`, `prokrust-go`, `prokrust-java`,
 version tags, the first promotion selects `v0.1.0-rc.1` on `pre-release`
 or `v0.1.0` on `release`. Omit version overrides for that first tag.
 Later promotions follow the same SVU rules as `connector-sdk`.
-All other products require existing version history.
+The other six connectors, Web API and `connector-sdk` require existing version tags.
 
 After the usual tag and PR checks, the SDKs publish a GitHub Release only.
 They skip the image, signing and chart jobs. Package registry publication

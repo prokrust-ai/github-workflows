@@ -65,6 +65,9 @@ def allocate(source, channel, bump, *, product=None):
     if not tags and product in CONTROL_SDKS:
         require(not bump, "The first control SDK version is fixed at 0.1.0")
         return ("v0.1.0" if stable else "v0.1.0-rc.1"), True
+    if not tags and product == "connector-github":
+        require(not bump, "The first GitHub connector version is fixed at 1.0.0")
+        return ("v1.0.0" if stable else "v1.0.0-rc.1"), True
     require(tags, "Missing release history")
     previous = tags[-1]
     ancestor(previous + "^{commit}", source)

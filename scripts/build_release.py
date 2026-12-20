@@ -17,7 +17,7 @@ import tempfile
 import tomllib
 import zlib
 
-PROVIDERS = {"connector-" + slug for slug in ("synthetic", "gcs", "s3", "bigquery", "iceberg", "paimon")}
+PROVIDERS = {"connector-" + slug for slug in ("synthetic", "gcs", "s3", "bigquery", "iceberg", "paimon", "github")}
 PRODUCTS = PROVIDERS | {"web-api"}
 ORG = "prokrust-ai"
 SDK = f"https://github.com/{ORG}/connector-sdk"
