@@ -76,6 +76,7 @@ class PromotionTest(unittest.TestCase):
         self.event(True)
         p.main()
         self.assertIn("version=1.6.0-rc.3", Path("out").read_text())
+        self.assertIn("kind=container", Path("out").read_text())
         for change in [dict(GITHUB_SHA=self.merge), dict(GITHUB_ACTOR_ID="1"), dict(GITHUB_REF_PROTECTED="false")]:
             with patch.dict(os.environ, **change), self.assertRaises(ValueError):
                 p.main()
@@ -96,6 +97,48 @@ class PromotionTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing release history"):
             p.allocate(self.source, "pre-release", None)
         self.assertEqual(p.git("tag"), "")
+
+    def test_first_control_sdk_versions(self):
+        sdks = {"prokrust-python", "prokrust-go", "prokrust-java", "prokrust-rust", "prokrust-typescript"}
+        self.assertEqual(p.CONTROL_SDKS, sdks)
+        self.assertEqual(p.LIBRARIES, sdks | {"connector-sdk"})
+        self.assertTrue(p.LIBRARIES.isdisjoint(p.PRODUCTS))
+        for product in sdks:
+            for channel, tag in [("pre-release", "v0.1.0-rc.1"), ("release", "v0.1.0")]:
+                with self.subTest(product=product, channel=channel):
+                    self.assertEqual(p.allocate(self.source, channel, None, product=product), (tag, True))
+        with self.assertRaisesRegex(ValueError, "fixed"):
+            p.allocate(self.source, "release", "major", product="prokrust-go")
+        for product in ["connector-sdk", "connector-s3", "web-api"]:
+            with self.assertRaisesRegex(ValueError, "Missing release history"):
+                p.allocate(self.source, "release", None, product=product)
+
+    def test_control_sdk_tag_roundtrip_and_later_versions(self):
+        product = "prokrust-go"
+        repo = "prokrust-ai/" + product
+        os.environ["GITHUB_REPOSITORY"] = repo
+        self.pr["head"]["repo"]["full_name"] = repo
+        self.main_pr["base"]["repo"]["full_name"] = repo
+        self.event()
+        p.main()
+        tag = "v0.1.0-rc.1"
+        self.assertEqual(p.git("rev-parse", tag + "^{commit}"), self.source)
+        os.environ.update(GITHUB_REF="refs/tags/" + tag, GITHUB_SHA=self.source)
+        self.event(True)
+        p.main()
+        self.assertEqual(Path("out").read_text().splitlines(),
+                         ["tag=" + tag, "version=0.1.0-rc.1", "kind=library"])
+        self.assertEqual(p.allocate(self.source, "pre-release", None, product=product), (tag, False))
+        self.assertEqual(p.allocate(self.source, "release", None, product=product), ("v0.1.0", True))
+        p.git("tag", "v0.1.0", self.source)
+        later = p.git("rev-parse", "origin/main")
+        self.assertEqual(p.allocate(later, "release", None, product=product), ("v0.2.0", True))
+
+    def test_unknown_and_foreign_repositories_rejected(self):
+        self.event()
+        for repo in ("prokrust-ai/prokrust-swift", "another-org/prokrust-go", "prokrust-ai/prokrust-go-fork"):
+            with patch.dict(os.environ, GITHUB_REPOSITORY=repo), self.assertRaisesRegex(ValueError, "protected product"):
+                p.main()
 
     def test_stable_sdk_uses_the_promoted_manifest(self):
         Path("Cargo.toml").write_text('[package]\nversion = "1.6.0"\n')
