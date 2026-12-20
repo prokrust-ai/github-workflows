@@ -24,11 +24,13 @@ signed Helm charts at the same version. Connectors publish a separate
 chart. The Web API publishes its runtime chart only.
 See [BUILD.md](BUILD.md) for cache, verification and retry details.
 
-## First GitHub connector release
+## First standalone connector release
 
-The first `connector-github` promotion selects `v1.0.0` on `release` or
+The first promotion of `connector-github`, `connector-snowflake`,
+`connector-databricks`, `connector-postgres`, `connector-adls` or
+`connector-redshift` selects `v1.0.0` on `release` or
 `v1.0.0-rc.1` on `pre-release`. Omit the version override. The same protected
-merge, tag and publication checks apply to all seven connectors. Subsequent
+merge, tag and publication checks apply to all twelve connectors. Subsequent
 promotions use the existing tag history.
 
 ## SDK releases
