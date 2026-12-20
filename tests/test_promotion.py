@@ -98,6 +98,33 @@ class PromotionTest(unittest.TestCase):
             p.allocate(self.source, "pre-release", None)
         self.assertEqual(p.git("tag"), "")
 
+    def test_first_github_connector_release(self):
+        product = "connector-github"
+        self.assertEqual(p.allocate(self.source, "pre-release", None, product=product), ("v1.0.0-rc.1", True))
+        with self.assertRaisesRegex(ValueError, "fixed"):
+            p.allocate(self.source, "release", "minor", product=product)
+        for other in p.PRODUCTS - {product}:
+            with self.assertRaisesRegex(ValueError, "Missing release history"):
+                p.allocate(self.source, "release", None, product=other)
+
+        repo = "prokrust-ai/" + product
+        self.pr["base"]["ref"] = "release"
+        self.pr["head"]["repo"]["full_name"] = repo
+        self.main_pr["base"]["repo"]["full_name"] = repo
+        p.git("update-ref", "refs/remotes/origin/release", self.merge)
+        os.environ.update(GITHUB_REPOSITORY=repo, GITHUB_REF="refs/heads/release")
+        self.event()
+        p.main()
+        self.assertEqual(p.git("rev-parse", "v1.0.0^{commit}"), self.source)
+        os.environ.update(GITHUB_REF="refs/tags/v1.0.0", GITHUB_SHA=self.source)
+        self.event(True)
+        p.main()
+        self.assertEqual(Path("out").read_text().splitlines(),
+                         ["tag=v1.0.0", "version=1.0.0", "kind=container"])
+        self.assertEqual(p.allocate(self.source, "release", None, product=product), ("v1.0.0", False))
+        later = p.git("rev-parse", "origin/main")
+        self.assertEqual(p.allocate(later, "release", None, product=product), ("v1.1.0", True))
+
     def test_first_control_sdk_versions(self):
         sdks = {"prokrust-python", "prokrust-go", "prokrust-java", "prokrust-rust", "prokrust-typescript"}
         self.assertEqual(p.CONTROL_SDKS, sdks)

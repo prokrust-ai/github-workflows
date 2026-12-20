@@ -38,6 +38,8 @@ class Publishing(unittest.TestCase):
         self.assertEqual(len(r.public_key("connector-synthetic")), 91)
         self.assertEqual(r.key_id("web-api"), "web-api-1")
         self.assertEqual(r.key_id("connector-s3"), "connector-1")
+        self.assertEqual(r.key_id("connector-github"), "connector-1")
+        self.assertEqual(r.CRD_CHARTS["connector-github"], "prokrust-github-crds")
         with self.assertRaises(ValueError):
             r.public_key("operator")
 
