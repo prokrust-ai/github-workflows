@@ -28,7 +28,6 @@ MANIFEST = "application/vnd.oci.image.manifest.v1+json"
 CONFIG = "application/vnd.oci.image.config.v1+json"
 LAYER = "application/vnd.oci.image.layer.v1.tar+gzip"
 ARCHES = ("amd64", "arm64")
-REGISTRY = "ar.prokrust.io/prokrust/"
 FILES = {"descriptor.json", "connection-v1.json", "selector-v1.json"}
 
 

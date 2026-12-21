@@ -46,6 +46,19 @@ architecture, ELF build ID, debug link and matching debug data. It publishes
 and signs both runtime manifests, the two `VERSION-ARCH-symbols` manifests
 and the AMD64-first OCI image index.
 
+The verified version selects the repositories on `ar.prokrust.io`.
+
+| Version | Runtime images | Detached symbols | Helm charts |
+| --- | --- | --- | --- |
+| Stable | `prokrust/<product>` | `symbols/<product>` | `charts/<chart>` |
+| `-rc.N` | `prerelease/<product>` | `prerelease-symbols/<product>` | `prerelease/charts/<chart>` |
+
+Image jobs use a separate writer for each product and channel. The writer
+needs pull and push on that channel's runtime and symbols projects. Chart
+jobs use a read-only credential for those two projects and a separate
+chart publisher. Release candidates cannot use stable writers. The build
+cache and SDK release paths stay independent of publication credentials.
+
 The GitHub Release carries `release.json`. Its `cargoLockSha256` is the hash
 of the tagged lockfile before the local version change. Connector releases
 also carry `descriptor.json`, `connection-v1.json` and `selector-v1.json`.
@@ -53,8 +66,8 @@ also carry `descriptor.json`, `connection-v1.json` and `selector-v1.json`.
 The Helm job checks the image receipt, image signatures and tag again.
 It pins the verified index and connector descriptor in a temporary chart,
 sets `version` and `appVersion`, lints and renders the package. It normalizes
-archive timestamps so the same release can be retried. It pushes directly
-to `oci://ar.prokrust.io/charts`, signs the immutable digest with Cosign and
+archive timestamps so the same release can be retried. It pushes to
+the matching chart repository, signs the immutable digest with Cosign and
 verifies the workflow identity, product, tag and receipt annotations.
 
 Each connector also packages `charts/prokrust-<provider>-crds` from the same

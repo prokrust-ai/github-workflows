@@ -74,7 +74,7 @@ def receipt(src, info, platforms, run_id, assets):
     index = build.image_index(platforms)
     name = info["name"]
     record = dict(info, schemaVersion=2, platforms=platforms,
-                  image=build.REGISTRY + name + "@" + registry.digest(index),
+                  image=registry.repository(name, info["version"]) + "@" + registry.digest(index),
                   signingKeyId=registry.key_id(name), workflowCommit=os.environ["WORKFLOW_COMMIT"], runId=run_id)
     if name in build.PROVIDERS:
         record["descriptorDigest"] = chart.descriptor(src, record, assets)
@@ -96,8 +96,9 @@ def publish_images(src, info, download, output, temp):
     record = receipt(src, info, platforms, os.environ["GITHUB_RUN_ID"], assets)
     images = registry.layouts(temp, record)
     auth = credential(os.environ["HARBOR_AUTH_FILE"])
-    target = registry.Registry(record["name"], auth)
-    target.publish(record, images, Path(os.environ["SIGNING_KEY_FILE"]).read_bytes())
+    target = registry.Registry(record["name"], record["version"], auth)
+    debug = registry.Registry(record["name"], record["version"], auth, kind="symbols")
+    target.publish(record, images, Path(os.environ["SIGNING_KEY_FILE"]).read_bytes(), debug)
     for asset in assets.iterdir():
         shutil.copyfile(asset, output / asset.name)
 
@@ -114,8 +115,10 @@ def publish_chart(src, info, download, output, temp):
         for name in build.FILES:
             require((download / name).read_bytes() == (expected / name).read_bytes(),
                     "Provider assets differ from the released image")
-    auth = credential(os.environ.get("IMAGE_AUTH_FILE", os.environ["HARBOR_AUTH_FILE"]))
-    registry.Registry(info["name"], auth, readonly=True).verify_images(record)
+    auth = credential(os.environ["IMAGE_AUTH_FILE"])
+    target = registry.Registry(info["name"], info["version"], auth, readonly=True)
+    debug = registry.Registry(info["name"], info["version"], auth, kind="symbols", readonly=True)
+    target.verify_images(record, debug)
     # Validate both packages before publishing either. Installable CRDs go first.
     runtime = chart.package(src, record, expected, temp)
     publisher = credential(os.environ["HARBOR_AUTH_FILE"])

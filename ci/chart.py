@@ -109,8 +109,11 @@ def prepare(src, record, *, crds=False):
     else:
         repository, digest = record["image"].split("@")
         placeholder = "    digest: sha256:" + "0" * 64
-        require(settings.count(placeholder) == 1 and f"    repository: {repository}\n" in settings,
+        original = f"    repository: {HOST}/prokrust/web-api\n"
+        require(settings.count(placeholder) == 1 and settings.count(original) == 1
+                and repository == registry.repository(name, version),
                 "Unexpected Web API chart values")
+        settings = settings.replace(original, f"    repository: {repository}\n")
         settings = settings.replace(placeholder, "    digest: " + digest)
     definition.write_text(meta)
     values.write_text(settings)
@@ -214,7 +217,8 @@ def stored(target, record, archive):
 def publish(archive, record, receipt_sha, auth, *, crds=False):
     name, version = chart_name(record, crds), record["version"]
     signer = signer_identity()
-    target = registry.Registry(name, auth, charts=True)
+    target = registry.Registry(name, version, auth, kind="chart")
+    repository = registry.repository(name, version, "chart")
     with tempfile.TemporaryDirectory() as directory:
         config = Path(directory, "config.json")
         credentials = registry.b64((auth["username"] + ":" + auth["password"]).encode())
@@ -222,10 +226,10 @@ def publish(archive, record, receipt_sha, auth, *, crds=False):
         env = dict(os.environ, DOCKER_CONFIG=directory, HELM_REGISTRY_CONFIG=str(config), HELM_NO_PLUGINS="1")
         digest = stored(target, record, archive)
         if not digest:
-            subprocess.run(["helm", "push", archive, f"oci://{HOST}/charts"], env=env, check=True)
+            subprocess.run(["helm", "push", archive, "oci://" + repository.rsplit("/", 1)[0]], env=env, check=True)
             digest = stored(target, record, archive)
         require(digest, "Published chart missing")
-        reference = f"{HOST}/charts/{name}@{digest}"
+        reference = f"{repository}@{digest}"
         claims = {"sourceCommit": record["sourceCommit"], "workflowCommit": record["workflowCommit"],
                   "receiptSha256": receipt_sha, "imageDigest": record["image"].split("@")[1], "version": version}
         annotations = [item for key, value in claims.items() for item in ("-a", f"{key}={value}")]

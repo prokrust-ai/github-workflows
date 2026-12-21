@@ -37,7 +37,7 @@ class Charts(unittest.TestCase):
         self.root = Path(tmp.name)
         self.record = dict(name="web-api", repository="https://github.com/prokrust-ai/web-api",
                            sourceCommit="a"*40, workflowCommit="b"*40, version="0.39.0-rc.1",
-                           image="ar.prokrust.io/prokrust/web-api@sha256:"+"c"*64)
+                           image="ar.prokrust.io/prerelease/web-api@sha256:"+"c"*64)
         self.archive = self.root / "web-api-0.39.0-rc.1.tgz"
         self.archive.write_bytes(b"approved archive")
         self.config = canonical(dict(name="web-api", home=self.record["repository"],
@@ -132,9 +132,9 @@ spec:
         with self.assertRaisesRegex(ValueError, "Only connectors"):
             chart.chart_name(self.record, True)
         with self.assertRaisesRegex(ValueError, "registry repository"):
-            chart.registry.Registry("prokrust-s3-crds", {})
+            chart.registry.Registry("prokrust-s3-crds", "1.0.0", {})
         with self.assertRaisesRegex(ValueError, "registry repository"):
-            chart.registry.Registry("prokrust-web-api-crds", {}, charts=True)
+            chart.registry.Registry("prokrust-web-api-crds", "1.0.0", {}, kind="chart")
         call.assert_not_called()
 
     @patch.object(chart.registry, "Registry")
@@ -158,7 +158,7 @@ spec:
         reg.return_value.get.side_effect = stored() * 2
         command.side_effect = [subprocess.CompletedProcess([], code) for code in [1, 0, 0]]
         result = chart.publish(self.archive, rec, "d"*64, auth, crds=True)
-        reg.assert_called_once_with(name, auth, charts=True)
+        reg.assert_called_once_with(name, "1.6.0", auth, kind="chart")
         ref = "ar.prokrust.io/charts/prokrust-s3-crds@" + digest(stored()[0])
         self.assertEqual(result["reference"], "oci://" + ref)
         verify, sign, retry = [call.args[0] for call in command.call_args_list]
@@ -183,6 +183,7 @@ spec:
                                          + "    digest: sha256:" + "0"*64 + "\n")
         chart.prepare(self.root, self.record)
         self.assertIn(self.record["image"].split("@")[1], (root/"values.yaml").read_text())
+        self.assertIn("repository: ar.prokrust.io/prerelease/web-api", (root/"values.yaml").read_text())
         self.assertEqual((root/"Chart.yaml").read_text().count(self.record["version"]), 2)
         self.assertNotIn("/tree/", (root/"Chart.yaml").read_text())
 
@@ -209,6 +210,7 @@ spec:
         def execute(args, **kwargs):
             nonlocal signed
             if args[:2] == ["helm", "push"]:
+                self.assertEqual(args[-1], "oci://ar.prokrust.io/prerelease/charts")
                 stored[self.record["version"]] = self.manifest
             elif args[:2] == ["cosign", "sign"]:
                 signed = True
@@ -230,6 +232,7 @@ spec:
         def publish():
             return chart.publish(self.archive, self.record, "e"*64, {"username":"test", "password":"test"})
         first = publish()
+        self.assertEqual(first["reference"], "oci://ar.prokrust.io/prerelease/charts/web-api@" + digest(self.manifest))
         self.assertEqual(first["ociDigest"], digest(self.manifest))
         self.assertEqual(first, publish())
         self.assertEqual([call.args[0][1] for call in command.call_args_list], ["push", "verify", "sign", "verify", "verify"])

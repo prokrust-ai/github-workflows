@@ -11,7 +11,7 @@ import time
 from urllib import error, parse, request
 
 from scripts.build_release import (
-    ARCHES, CONFIG, INDEX, LAYER, MANIFEST, PRODUCTS, PROVIDERS, check_binaries, image_index, labels, require,
+    ARCHES, CONFIG, INDEX, LAYER, MANIFEST, PRODUCTS, PROVIDERS, VERSION, check_binaries, image_index, labels, require,
 )
 
 HOST = "https://ar.prokrust.io"
@@ -22,6 +22,18 @@ SPKI = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107034200")
 HEX = re.compile("[a-f0-9]{64}")
 MAX_JSON = 4 << 20
 CRD_CHARTS = {name: f"prokrust-{name.removeprefix('connector-')}-crds" for name in PROVIDERS}
+CHANNELS = {
+    "image": ("prokrust", "prerelease"),
+    "symbols": ("symbols", "prerelease-symbols"),
+    "chart": ("charts", "prerelease/charts"),
+}
+
+
+def repository(name, version, kind="image"):
+    require(kind in CHANNELS and (name in PRODUCTS or (kind == "chart" and name in CRD_CHARTS.values())),
+            "Unexpected registry repository")
+    require(VERSION.fullmatch(version), "Invalid release version")
+    return f"{HOST[8:]}/{CHANNELS[kind]['-rc.' in version]}/{name}"
 
 
 def role(name):
@@ -93,7 +105,8 @@ def public_key(name):
 
 
 def image_claim(repo, sha):
-    require(repo.split("/")[:-1] == ["ar.prokrust.io", "prokrust"] and repo.split("/")[-1] in PRODUCTS
+    project, _, name = repo.rpartition("/")
+    require(project in {HOST[8:] + "/" + p for p in CHANNELS["image"] + CHANNELS["symbols"]} and name in PRODUCTS
             and re.fullmatch(r"sha256:[a-f0-9]{64}", sha), "Unexpected image")
     return canonical({"critical": {"identity": {"docker-reference": repo},
                                    "image": {"docker-manifest-digest": sha},
@@ -165,16 +178,16 @@ def layout(root, record, arch, symbols):
 
 def layouts(root, record):
     index = image_index(record["platforms"])
-    require(record["image"] == HOST[8:] + "/prokrust/" + record["name"] + "@" + digest(index),
+    require(record["image"] == repository(record["name"], record["version"]) + "@" + digest(index),
             "Runtime index mismatch")
-    manifests, symbols, blobs = {}, {}, {}
+    manifests, symbols, images, debug = {}, {}, {}, {}
     for arch in ARCHES:
         manifests[arch], runtime_blobs = layout(root, record, arch, False)
         symbols[arch], debug_blobs = layout(root, record, arch, True)
         check_binaries(root / arch, record["name"], arch)
-        blobs.update(runtime_blobs)
-        blobs.update(debug_blobs)
-    return index, manifests, symbols, blobs
+        images.update(runtime_blobs)
+        debug.update(debug_blobs)
+    return index, manifests, symbols, images, debug
 
 
 class NoRedirect(request.HTTPRedirectHandler):
@@ -198,11 +211,10 @@ def call(url, method="GET", headers=None, data=None, accept=(200,)):
 
 
 class Registry:
-    def __init__(self, name, auth, *, charts=False, readonly=False):
+    def __init__(self, name, version, auth, *, kind="image", readonly=False):
         self.name = name
-        require(name in PRODUCTS or (charts and name in CRD_CHARTS.values()), "Unexpected registry repository")
-        self.path = ("charts/" if charts else "prokrust/") + name
-        self.repo = HOST[8:] + "/" + self.path
+        self.repo = repository(name, version, kind)
+        self.path = self.repo.split("/", 1)[1]
         self.base = HOST + "/v2/" + self.path
         basic = b64((auth["username"] + ":" + auth["password"]).encode())
         scope = "repository:" + self.path + (":pull" if readonly else ":pull,push")
@@ -268,8 +280,14 @@ class Registry:
                 "Signature readback mismatch")
         verify(public, payload, base64.b64decode(layer["annotations"][SIGNATURE], validate=True))
 
-    def verify_images(self, record):
+    def check_targets(self, record, debug):
+        version = record["version"]
+        require(record["name"] == self.name == debug.name and self.repo == repository(self.name, version)
+                and debug.repo == repository(self.name, version, "symbols"), "Unexpected publication targets")
+
+    def verify_images(self, record, debug):
         """Check the published tag, content and all five signatures before releasing Helm."""
+        self.check_targets(record, debug)
         public = public_key(self.name)
         version = record["version"]
         index = image_index(record["platforms"])
@@ -278,33 +296,35 @@ class Registry:
         self.signature(digest(index), public)
         for arch, pins in record["platforms"].items():
             manifest = self.get(pins["digest"])
-            debug = self.get(f"{version}-{arch}-symbols")
+            symbols = debug.get(f"{version}-{arch}-symbols")
             require(manifest and len(manifest) == pins["size"] and digest(manifest) == pins["digest"]
-                    and debug and digest(debug) == pins["symbolsDigest"], "Published artifact mismatch")
+                    and symbols and digest(symbols) == pins["symbolsDigest"], "Published artifact mismatch")
             self.signature(pins["digest"], public)
-            self.signature(pins["symbolsDigest"], public)
+            debug.signature(pins["symbolsDigest"], public)
 
-    def publish(self, record, images, pem):
+    def publish(self, record, images, pem, debug):
+        self.check_targets(record, debug)
         public = public_key(self.name)
         check_key(public, pem)
-        index, manifests, symbols, blobs = images
+        index, manifests, symbols, runtime_blobs, debug_blobs = images
         version = record["version"]
         require(record["name"] == self.name and record["image"] == self.repo + "@" + digest(index)
                 and index == image_index(record["platforms"]), "Release mismatch")
-        tags = {version: index}
+        tags = [(self, version, index)]
         for arch in ARCHES:
             pins = record["platforms"][arch]
             require(digest(manifests[arch]) == pins["digest"] and len(manifests[arch]) == pins["size"]
                     and digest(symbols[arch]) == pins["symbolsDigest"], "Platform mismatch")
-            tags[f"{version}-{arch}-symbols"] = symbols[arch]
-        for ref, data in tags.items():
-            require(self.get(ref) in (None, data), "Version already bound to a different digest")
-        for sha, path in blobs.items():
-            self.put_blob(sha, path)
+            tags.append((debug, f"{version}-{arch}-symbols", symbols[arch]))
+        for target, ref, data in tags:
+            require(target.get(ref) in (None, data), "Version already bound to a different digest")
+        for target, blobs in ((self, runtime_blobs), (debug, debug_blobs)):
+            for sha, path in blobs.items():
+                target.put_blob(sha, path)
         for arch in ARCHES:
-            self.put(f"{version}-{arch}-symbols", symbols[arch], MANIFEST)
+            debug.put(f"{version}-{arch}-symbols", symbols[arch], MANIFEST)
             self.put(digest(manifests[arch]), manifests[arch], MANIFEST)
             self.signature(digest(manifests[arch]), public, pem)
-            self.signature(digest(symbols[arch]), public, pem)
+            debug.signature(digest(symbols[arch]), public, pem)
         self.put(version, index, INDEX)
         self.signature(digest(index), public, pem)
