@@ -272,7 +272,7 @@ jobs:
         with:
           secrets: |-
             chart:prokrust-ci/ci-${{ env.PRODUCT }}-${{ contains(needs.verify.outputs.version, '-rc.') && 'rc-chart' || 'chart' }}-publisher
-            reader:prokrust-ci/ci-${{ contains(needs.verify.outputs.version, '-rc.') && 'rc' || 'release' }}-image-reader
+            reader:prokrust-ci/ci-${{ contains(needs.verify.outputs.version, '-rc.') && 'rc-image' || env.PRODUCT == 'web-api' && 'release-image' || 'release-symbol' }}-reader
       - name: Package, publish, sign and verify the charts at the image version
         env:
           VERSION: ${{ needs.verify.outputs.version }}

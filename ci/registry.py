@@ -22,18 +22,22 @@ SPKI = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107034200")
 HEX = re.compile("[a-f0-9]{64}")
 MAX_JSON = 4 << 20
 CRD_CHARTS = {name: f"prokrust-{name.removeprefix('connector-')}-crds" for name in PROVIDERS}
-CHANNELS = {
-    "image": ("prokrust", "prerelease"),
-    "symbols": ("symbols", "prerelease-symbols"),
-    "chart": ("charts", "prerelease/charts"),
-}
+
+
+def channels(name):
+    return {
+        "image": ("connectors" if name in PROVIDERS else "prokrust", "prerelease"),
+        "symbols": ("symbols", "prerelease-symbols"),
+        "chart": ("charts", "prerelease/charts"),
+    }
 
 
 def repository(name, version, kind="image"):
-    require(kind in CHANNELS and (name in PRODUCTS or (kind == "chart" and name in CRD_CHARTS.values())),
+    projects = channels(name)
+    require(kind in projects and (name in PRODUCTS or (kind == "chart" and name in CRD_CHARTS.values())),
             "Unexpected registry repository")
     require(VERSION.fullmatch(version), "Invalid release version")
-    return f"{HOST[8:]}/{CHANNELS[kind]['-rc.' in version]}/{name}"
+    return f"{HOST[8:]}/{projects[kind]['-rc.' in version]}/{name}"
 
 
 def role(name):
@@ -106,7 +110,8 @@ def public_key(name):
 
 def image_claim(repo, sha):
     project, _, name = repo.rpartition("/")
-    require(project in {HOST[8:] + "/" + p for p in CHANNELS["image"] + CHANNELS["symbols"]} and name in PRODUCTS
+    projects = channels(name)
+    require(project in {HOST[8:] + "/" + p for p in projects["image"] + projects["symbols"]} and name in PRODUCTS
             and re.fullmatch(r"sha256:[a-f0-9]{64}", sha), "Unexpected image")
     return canonical({"critical": {"identity": {"docker-reference": repo},
                                    "image": {"docker-manifest-digest": sha},
@@ -216,10 +221,14 @@ class Registry:
         self.repo = repository(name, version, kind)
         self.path = self.repo.split("/", 1)[1]
         self.base = HOST + "/v2/" + self.path
-        basic = b64((auth["username"] + ":" + auth["password"]).encode())
+        # Stable connector verification must succeed for anonymous consumers.
+        headers = {}
+        if not (readonly and self.path.startswith("connectors/")):
+            basic = b64((auth["username"] + ":" + auth["password"]).encode())
+            headers["Authorization"] = "Basic " + basic
         scope = "repository:" + self.path + (":pull" if readonly else ":pull,push")
         query = parse.urlencode({"service": "harbor-registry", "scope": scope})
-        _, body, _ = call(HOST + "/service/token?" + query, headers={"Authorization": "Basic " + basic})
+        _, body, _ = call(HOST + "/service/token?" + query, headers=headers)
         info = decode(body)
         token = info.get("token") or info["access_token"]
         self.headers = {"Authorization": "Bearer " + token}
