@@ -14,9 +14,9 @@ from ci import publish, registry as r
 
 
 class MemoryRegistry(r.Registry):
-    def __init__(self):
+    def __init__(self, version, kind):
         self.name = "connector-synthetic"
-        self.repo = "ar.prokrust.io/prokrust/" + self.name
+        self.repo = r.repository(self.name, version, kind)
         self.items = {}
 
     def get(self, ref, blob=False):
@@ -58,7 +58,13 @@ class Publishing(unittest.TestCase):
     def test_sign_readback_and_conflict(self):
         pem = subprocess.check_output(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout"])
         public = r.openssl("pkey", "-pubout", "-outform", "DER", data=pem)
-        repo = MemoryRegistry()
+        for version in ("1.2.0", "1.2.0-rc.1"):
+            with self.subTest(version=version):
+                self.check_publication(version, pem, public)
+
+    def check_publication(self, version, pem, public):
+        repo = MemoryRegistry(version, "image")
+        debug = MemoryRegistry(version, "symbols")
         manifests = {"arm64": b"arm", "amd64": b"x86"}
         symbols = {"arm64": b"arm-debug", "amd64": b"x86-debug"}
         platforms = {a: dict(digest=r.digest(m), size=len(m), symbolsDigest=r.digest(symbols[a]))
@@ -66,39 +72,69 @@ class Publishing(unittest.TestCase):
         index = r.image_index(platforms)
         self.assertEqual([entry["platform"]["architecture"] for entry in r.decode(index)["manifests"]],
                          ["amd64", "arm64"])
-        record = dict(name=repo.name, version="1.2.0", image=repo.repo + "@" + r.digest(index), platforms=platforms)
-        images = (index, manifests, symbols, {})
+        record = dict(name=repo.name, version=version, image=repo.repo + "@" + r.digest(index), platforms=platforms)
+        runtime_blob = r.digest(b"runtime data")
+        symbols_blob = r.digest(b"debug data")
+        images = (index, manifests, symbols, {runtime_blob: b"runtime data"}, {symbols_blob: b"debug data"})
         with patch.object(r, "public_key", return_value=public):
             with self.assertRaises(ValueError):
-                repo.publish(record, images, b"wrong key")
+                repo.publish(record, images, b"wrong key", debug)
             self.assertEqual(repo.items, {})
-            repo.publish(record, images, pem)
-            before = dict(repo.items)
-            repo.publish(record, images, pem)
+            repo.publish(record, images, pem, debug)
+            before, private = dict(repo.items), dict(debug.items)
+            self.assertNotIn(symbols_blob, before)
+            self.assertNotIn(runtime_blob, private)
+            self.assertFalse(any(k.endswith("-symbols") for k in before))
+            self.assertIn(symbols_blob, private)
+            self.assertIn(runtime_blob, before)
+            repo.publish(record, images, pem, debug)
             self.assertEqual(repo.items, before)
-            self.assertEqual(len([k for k in before if k.endswith(".sig")]), 5)
-            repo.verify_images(record)
+            self.assertEqual(len([k for k in before if k.endswith(".sig")]), 3)
+            self.assertEqual(len([k for k in private if k.endswith(".sig")]), 2)
+            self.assertEqual(debug.items, private)
+            with self.assertRaisesRegex(ValueError, "publication targets"):
+                repo.publish(record, images, pem, repo)
+            repo.verify_images(record, debug)
             sig = r.digest(symbols["amd64"]).replace(":", "-") + ".sig"
-            del repo.items[sig]
+            del debug.items[sig]
             with self.assertRaisesRegex(ValueError, "Missing published signature"):
-                repo.verify_images(record)
-            repo.items = dict(before)
+                repo.verify_images(record, debug)
+            debug.items = dict(private)
             for arch in manifests:
-                self.assertEqual(before["1.2.0-" + arch + "-symbols"], symbols[arch])
+                self.assertEqual(private[version + "-" + arch + "-symbols"], symbols[arch])
                 self.assertIn(r.digest(manifests[arch]).replace(":", "-") + ".sig", before)
-            for ref in ("1.2.0-amd64-symbols", "1.2.0-arm64-symbols"):
-                repo.items = {ref: b"previous"}
+            for ref in (version + "-amd64-symbols", version + "-arm64-symbols"):
+                debug.items = {ref: b"previous"}
                 with self.assertRaisesRegex(ValueError, "already bound"):
-                    repo.publish(record, images, pem)
-                self.assertEqual(repo.items, {ref: b"previous"})
+                    repo.publish(record, images, pem, debug)
+                self.assertEqual(debug.items, {ref: b"previous"})
+            debug.items = private
+            repo.items = dict(before)
             repo.items[record["version"]] = b"old version"
             with self.assertRaises(ValueError):
-                repo.publish(record, images, pem)
+                repo.publish(record, images, pem, debug)
             repo.items = before
             tag = r.digest(b"x86").replace(":", "-") + ".sig"
             repo.items[tag] = repo.items[r.digest(index).replace(":", "-") + ".sig"]
             with self.assertRaises(ValueError):
-                repo.publish(record, images, pem)
+                repo.publish(record, images, pem, debug)
+
+    @patch.object(r, "call")
+    def test_repository_scopes(self, call):
+        call.return_value = 200, b'{"token":"test"}', {}
+        auth = {"username":"test", "password":"test"}
+        for version, projects in (("1.0.0", ("prokrust", "symbols", "charts")),
+                                  ("1.0.0-rc.2", ("prerelease", "prerelease-symbols", "prerelease/charts"))):
+            for kind, prefix in zip(("image", "symbols", "chart"), projects):
+                for name in r.PRODUCTS | (set(r.CRD_CHARTS.values()) if kind == "chart" else set()):
+                    target = r.Registry(name, version, auth, kind=kind, readonly=True)
+                    expected = prefix + "/" + name
+                    self.assertEqual(target.path, expected)
+                    query = r.parse.parse_qs(r.parse.urlsplit(call.call_args.args[0]).query)
+                    self.assertEqual(query["scope"], [f"repository:{expected}:pull"])
+        for invalid in ("latest", "1.0.0-rc.0", "1.0.0-beta.1", "v1.0.0"):
+            with self.assertRaises(ValueError):
+                r.Registry("web-api", invalid, auth)
 
     def test_layouts_and_bound_symbols(self):
         def layout(arch, runtime=None, *, machine=None, binding=None):
@@ -172,10 +208,10 @@ class Publishing(unittest.TestCase):
                 record["image"] = "ar.prokrust.io/prokrust/connector-s3@" + r.digest(r.image_index(pins))
                 record["platforms"] = pins
                 if fault == "none":
-                    index, manifests, debug, blobs = r.layouts(root, record)
+                    index, manifests, debug, blobs, symbols = r.layouts(root, record)
                     self.assertEqual(set(manifests), {"amd64", "arm64"})
                     self.assertEqual(set(debug), set(manifests))
-                    self.assertEqual(len(blobs), 8)
+                    self.assertEqual((len(blobs), len(symbols)), (4, 4))
                     self.assertTrue(record["image"].endswith(r.digest(index)))
                     continue
                 if fault == "missing":

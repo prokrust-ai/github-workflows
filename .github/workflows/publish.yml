@@ -170,7 +170,7 @@ jobs:
         id: credentials
         with:
           secrets: |-
-            harbor:prokrust-ci/ci-${{ env.PRODUCT }}-final-harbor-publisher
+            harbor:prokrust-ci/ci-${{ env.PRODUCT }}-${{ contains(needs.verify.outputs.version, '-rc.') && 'rc' || 'final' }}-harbor-publisher
             signer:prokrust-ci/prokrust-release-${{ env.PRODUCT == 'web-api' && 'web-api' || 'connector' }}-private-key
       - name: Verify, sign and publish the two platforms, symbols and index
         env:
@@ -271,8 +271,8 @@ jobs:
         id: credentials
         with:
           secrets: |-
-            chart:prokrust-ci/ci-${{ env.PRODUCT }}-chart-publisher
-            reader:prokrust-ci/ci-harbor-reader
+            chart:prokrust-ci/ci-${{ env.PRODUCT }}-${{ contains(needs.verify.outputs.version, '-rc.') && 'rc-chart' || 'chart' }}-publisher
+            reader:prokrust-ci/ci-${{ contains(needs.verify.outputs.version, '-rc.') && 'rc' || 'release' }}-image-reader
       - name: Package, publish, sign and verify the charts at the image version
         env:
           VERSION: ${{ needs.verify.outputs.version }}
