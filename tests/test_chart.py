@@ -52,7 +52,7 @@ class Charts(unittest.TestCase):
     def test_provider_descriptor_and_pins(self):
         rec = dict(self.record, name="connector-s3", version="1.6.0-rc.3", sdkCommit="d"*40,
                    repository="https://github.com/prokrust-ai/connector-s3",
-                   image="ar.prokrust.io/prokrust/connector-s3@sha256:"+"f"*64)
+                   image="ar.prokrust.io/prerelease/connector-s3@sha256:"+"f"*64)
         root = self.root / "charts/connector-s3"
         files = root / "files"
         (files / "registry").mkdir(parents=True)
@@ -143,7 +143,7 @@ spec:
     def test_crd_signs_its_own_digest_under_the_provider_tag(self, command, reg):
         rec = dict(self.record, name="connector-s3", version="1.6.0",
                    repository="https://github.com/prokrust-ai/connector-s3",
-                   image="ar.prokrust.io/prokrust/connector-s3@sha256:"+"c"*64)
+                   image="ar.prokrust.io/connectors/connector-s3@sha256:"+"c"*64)
         name = "prokrust-s3-crds"
         reg.return_value.name = name
         auth = {"username": "test", "password": "test"}

@@ -46,12 +46,14 @@ class Publishing(unittest.TestCase):
             r.public_key("operator")
 
     def test_claim(self):
-        repo = "ar.prokrust.io/prokrust/connector-s3"
+        repo = "ar.prokrust.io/connectors/connector-s3"
         sha = r.digest(b"oci")
         doc = r.image_claim(repo, sha)
         self.assertEqual(r.decode(doc)["critical"]["image"], {"docker-manifest-digest": sha})
         self.assertTrue(doc.endswith(b"\n"))
-        for wrong in (repo.replace("connector-s3", "operator"), repo + "/connector-s3", repo + ":latest"):
+        self.assertEqual(r.decode(doc)["critical"]["identity"]["docker-reference"], repo)
+        for wrong in (repo.replace("connector-s3", "operator"), repo + "/connector-s3", repo + ":latest",
+                      "ar.prokrust.io/connectors/web-api", "ar.prokrust.io/prokrust/connector-s3"):
             with self.assertRaises(ValueError):
                 r.image_claim(wrong, sha)
 
@@ -128,10 +130,16 @@ class Publishing(unittest.TestCase):
             for kind, prefix in zip(("image", "symbols", "chart"), projects):
                 for name in r.PRODUCTS | (set(r.CRD_CHARTS.values()) if kind == "chart" else set()):
                     target = r.Registry(name, version, auth, kind=kind, readonly=True)
-                    expected = prefix + "/" + name
+                    public = kind == "image" and version == "1.0.0" and name in r.PROVIDERS
+                    expected = ("connectors" if public else prefix) + "/" + name
                     self.assertEqual(target.path, expected)
+                    self.assertEqual("Authorization" in call.call_args.kwargs["headers"], not public)
                     query = r.parse.parse_qs(r.parse.urlsplit(call.call_args.args[0]).query)
                     self.assertEqual(query["scope"], [f"repository:{expected}:pull"])
+                    r.Registry(name, version, auth, kind=kind)
+                    self.assertIn("Authorization", call.call_args.kwargs["headers"])
+                    query = r.parse.parse_qs(r.parse.urlsplit(call.call_args.args[0]).query)
+                    self.assertEqual(query["scope"], [f"repository:{expected}:pull,push"])
         for invalid in ("latest", "1.0.0-rc.0", "1.0.0-beta.1", "v1.0.0"):
             with self.assertRaises(ValueError):
                 r.Registry("web-api", invalid, auth)
@@ -205,7 +213,7 @@ class Publishing(unittest.TestCase):
                     pins[arch] = dict(digest=runtime["digest"], size=runtime["size"], symbolsDigest=debug["digest"])
                 if fault == "size":
                     pins["amd64"]["size"] += 1
-                record["image"] = "ar.prokrust.io/prokrust/connector-s3@" + r.digest(r.image_index(pins))
+                record["image"] = "ar.prokrust.io/connectors/connector-s3@" + r.digest(r.image_index(pins))
                 record["platforms"] = pins
                 if fault == "none":
                     index, manifests, debug, blobs, symbols = r.layouts(root, record)

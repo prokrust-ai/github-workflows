@@ -50,13 +50,18 @@ The verified version selects the repositories on `ar.prokrust.io`.
 
 | Version | Runtime images | Detached symbols | Helm charts |
 | --- | --- | --- | --- |
-| Stable | `prokrust/<product>` | `symbols/<product>` | `charts/<chart>` |
+| Stable connector | `connectors/connector-<provider>` | `symbols/connector-<provider>` | `charts/<chart>` |
+| Stable Web API | `prokrust/web-api` | `symbols/web-api` | `charts/web-api` |
 | `-rc.N` | `prerelease/<product>` | `prerelease-symbols/<product>` | `prerelease/charts/<chart>` |
 
 Image jobs use a separate writer for each product and channel. The writer
-needs pull and push on that channel's runtime and symbols projects. Chart
-jobs use a read-only credential for those two projects and a separate
-chart publisher. Release candidates cannot use stable writers. The build
+needs pull and push on that channel's runtime and symbols projects.
+Starting with workflow v1.6.0, stable connector chart jobs verify public
+images and their signatures anonymously. Only symbols require a reader
+credential. Historical releases keep their original repositories, signatures
+and pinned workflows. Web API and candidate chart jobs use a read-only
+credential for both private projects. Chart publishing uses a separate
+writer. Release candidates cannot use stable writers. The build
 cache and SDK release paths stay independent of publication credentials.
 
 The GitHub Release carries `release.json`. Its `cargoLockSha256` is the hash
