@@ -8,7 +8,9 @@ This repository supplies the reusable workflows and tests. It has no manual publ
 
 Open a PR from the product’s `main` branch to `pre-release` for an RC or
 `release` for a stable release. Use a merge commit.
-CI checks affected files on PRs into main. The promotion workflow validates
+For PRs into `main`, a maintainer reviews the diff and adds `ci/run` to check
+the affected files. After a new commit, review it and remove and reapply
+the label. The promotion workflow validates
 the original main PR, the promotion PR and the previous channel tip.
 It selects the merge’s second parent even if main advances. SVU 3.4.4 assigns
 the version. An explicit `release-bump: patch`, `minor` or `major` line in
