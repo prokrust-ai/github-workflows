@@ -48,7 +48,7 @@ jobs:
         with:
           secrets: |-
             key:prokrust-ci/ci-github-release-tags
-      - uses: actions/create-github-app-token@v3.4.0
+      - uses: actions/create-github-app-token@v3.5.0
         id: app
         if: steps.promote.outputs.tag != ''
         with:
