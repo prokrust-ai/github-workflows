@@ -88,7 +88,7 @@ jobs:
           ref: ${{ github.sha }}
           path: source
           persist-credentials: false
-      - uses: google-github-actions/auth@v3.0.0
+      - uses: google-github-actions/auth@v3.1.0
         with:
           project_id: prokrust-ci
           workload_identity_provider: ${{ vars.FEDERATION_PROVIDER }}
@@ -162,7 +162,7 @@ jobs:
           artifact-ids: ${{ needs.build.outputs.amd64_id }},${{ needs.build.outputs.arm64_id }}
           merge-multiple: true
           path: ${{ runner.temp }}/download
-      - uses: google-github-actions/auth@v3.0.0
+      - uses: google-github-actions/auth@v3.1.0
         with:
           project_id: prokrust-ci
           workload_identity_provider: ${{ vars.FEDERATION_PROVIDER }}
@@ -263,7 +263,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern '*.json' --dir "$RUNNER_TEMP/receipt"
-      - uses: google-github-actions/auth@v3.0.0
+      - uses: google-github-actions/auth@v3.1.0
         with:
           project_id: prokrust-ci
           workload_identity_provider: ${{ vars.FEDERATION_PROVIDER }}

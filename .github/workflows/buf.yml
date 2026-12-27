@@ -61,7 +61,7 @@ jobs:
             page=$(jq -r '.next_page // empty' <<< "$labels")
             [[ -n $page ]] || break
           done
-      - uses: google-github-actions/auth@v3.0.0
+      - uses: google-github-actions/auth@v3.1.0
         if: steps.schema.outputs.exists != 'true'
         with:
           project_id: prokrust-ci
